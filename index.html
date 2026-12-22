@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Makoto IVUS trainer</title>
+<meta name="description" content="An interactive course on intracoronary intravascular ultrasound (IVUS) and near-infrared spectroscopy with the Makoto system. Scrub a simulated coronary pullback, trace lumen and vessel borders, measure a lipid chemogram, browse a picture atlas of plaque, stent and artefact frames, see what to do with each finding, use stent calculators, compare trials and take a picture quiz. Black ultrasound frames on deep red and white.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="IVUS"><meta name="theme-color" content="#7a0e16">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#170a0b);--ink:light-dark(#231314,#f6eceb);--soft:light-dark(#f7f0ef,#241112);--line:light-dark(#dccccb,#4a2a2b);--mute:light-dark(#6b5253,#c4a9a8);--red:light-dark(#8c1119,#ff8a80);--deep:#7a0e16;--sun:#ffd21f;--ok:light-dark(#0b6a4d,#6fd6ae)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;font-weight:700;text-wrap:balance}h1{font-size:clamp(32px,4.4vw,46px)}h2{font-size:clamp(27px,3.4vw,38px)}h3{font-size:19px}
+p{margin:0;max-width:68ch}a{color:var(--red)}
+.band{padding:clamp(32px,4.5vw,64px) max(5vw,16px)}.in{max-width:1240px;margin:auto;display:grid;gap:24px}
+.soft{background:var(--soft)}.mute{color:var(--mute)}.small{font-size:14px}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 15px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;font-weight:500}
+button[aria-pressed=true],button.go{background:var(--deep);color:#fff;border-color:var(--deep)}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+canvas{display:block;width:100%}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#top{background:var(--deep);color:#fff;padding-block:clamp(22px,3vw,40px)}
+#top .in{gap:18px}#top p{color:#ffe3e0}
+.console{background:#050304;border-radius:12px;padding:14px;display:grid;gap:14px;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);color:#f4eceb}
+#xs{aspect-ratio:1;touch-action:manipulation}
+.side{display:grid;gap:12px;align-content:start}
+.console button{background:#1d1213;border-color:#573436;color:#fff}.console button[aria-pressed=true]{background:var(--sun);color:#241400;border-color:var(--sun)}
+.read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
+.read div{font-size:13px;color:#cdb9b7}.read b{display:block;white-space:nowrap;font-size:clamp(18px,2.2vw,22px);line-height:1.15;color:#fff;font-variant-numeric:tabular-nums}
+#note{min-height:7.6em;font-size:15px;color:#fff!important}#note b{color:var(--sun)}
+.strip{grid-column:1/-1;display:grid;gap:4px;position:relative}
+.strip small{font-size:13px;color:#cdb9b7;display:flex;justify-content:space-between;gap:8px}
+#lv{height:110px}#ch{height:54px}#bl{height:16px}
+#strips{position:relative;cursor:ew-resize;touch-action:pan-y;display:grid;gap:4px}#head{position:absolute;top:0;bottom:0;width:2px;background:var(--sun);pointer-events:none}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--sun)}
+@media(max-width:760px){.console{grid-template-columns:minmax(0,1fr);padding:10px}#note{min-height:9.5em}}
+</style>
+<header id="top" class="band"><div class="in">
+<div style="display:grid;gap:10px"><h1>Learn intracoronary IVUS on the Makoto</h1>
+<p>Drag through a pullback of a diseased LAD. The grey image shows vessel structure; the coloured ring and map show where near-infrared light finds lipid core.</p></div>
+<div class="console">
+<canvas id="xs" role="img" aria-label="Simulated IVUS cross-section with NIRS ring"></canvas>
+<div class="side">
+<div class="row" id="states"></div>
+<div class="read" id="read"></div>
+<p id="note" aria-live="polite"></p>
+<div class="row" id="jumps"></div>
+<div class="row"><button id="play" type="button">Play pullback</button><button id="lab" type="button" aria-pressed="true">Borders</button><button id="nir" type="button" aria-pressed="true">NIRS ring</button></div>
+</div>
+<div class="strip"><small><span>Distal, 0 mm</span><span>Long view, chemogram, 2 mm blocks</span><span>Proximal, 60 mm</span></small>
+<div id="strips"><canvas id="lv"></canvas><canvas id="ch"></canvas><canvas id="bl"></canvas><div id="head"></div></div>
+<input type="range" id="pos" min="0" max="60" step="0.5" value="38" aria-label="Pullback position in millimetres"></div>
+</div>
+<p class="small">All ultrasound frames in this app are computer simulations drawn for teaching, not patient images. Links to published clinical frames sit beside each finding.</p>
+</div></header>
+
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav div{max-width:1240px;margin:auto;display:flex;padding-inline:max(5vw,16px)}nav a{flex:none;padding:14px 16px 14px 0;color:var(--ink);text-decoration:none;font-weight:500;font-size:15px}nav a:hover{color:var(--red)}
+.two{display:grid;gap:clamp(20px,4vw,52px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.black{background:#050304;border-radius:10px;overflow:hidden;position:relative}
+#tr{aspect-ratio:1}#trs{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#trs .h{cursor:grab}.list{display:grid;gap:12px;margin:0;padding:0;list-style:none}.list b{color:var(--red)}
+</style>
+<nav aria-label="Sections"><div class="scroll"><a href="#wall">Read the wall</a><a href="#atlas">Picture atlas</a><a href="#nirs">Lipid map</a><a href="#makoto">Using Makoto</a><a href="#pci">Guide the stent</a><a href="#act">What to do</a><a href="#evidence">Evidence</a><a href="#quiz">Quiz</a><a href="#sources">Sources</a></div></nav>
+
+<section id="wall" class="band"><div class="in two">
+<div class="black"><canvas id="tr" role="img" aria-label="Simulated frame for tracing practice"></canvas><svg id="trs" viewBox="-5.5 -5.5 11 11"></svg></div>
+<div style="display:grid;gap:18px">
+<h2>Two borders give you almost every number</h2>
+<ul class="list">
+<li><b>Lumen border.</b> Where blood speckle meets the bright intimal edge. At 50 MHz the blood itself shimmers, so look for movement on live imaging.</li>
+<li><b>External elastic membrane (EEM).</b> The outer edge of the thin dark media, just inside bright adventitia. IVUS reads "plaque plus media" because the inner edge of media is unreliable.</li>
+<li><b>Plaque burden</b> = (EEM area − lumen area) ÷ EEM area. It is not the same as angiographic diameter stenosis.</li>
+</ul>
+<p>Drag the yellow points to the lumen edge and the white points to the EEM. You can also tab to a point and use the arrow keys.</p>
+<div class="row"><button id="chk" class="go" type="button">Check my borders</button><button id="rst" type="button">Start again</button></div>
+<p id="trout" aria-live="polite" style="min-height:4.8em"></p>
+</div></div></section>
+
+<style>
+.at{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px)}
+@media(max-width:760px){.at{grid-template-columns:minmax(0,1fr)}}
+#ac{aspect-ratio:1}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+#thumbs button{padding:0 0 8px;background:#050304;color:#fff;border:2px solid #050304;font-size:13px;line-height:1.2;overflow:hidden;display:grid;gap:4px;align-content:start}#thumbs button[aria-pressed=true]{border-color:var(--sun);color:var(--sun)}
+#thumbs canvas{aspect-ratio:1}
+dl{margin:0;display:grid;gap:12px}dt{font-weight:600;color:var(--red)}dd{margin:0;max-width:66ch}
+</style>
+<section id="atlas" class="band soft"><div class="in">
+<div style="display:grid;gap:10px"><h2>Picture atlas: fifteen frames to recognise</h2><p>Pick a frame. Try to name the features with labels off, then turn them on.</p></div>
+<div id="thumbs"></div>
+<div class="at"><div><div class="black"><canvas id="ac" role="img"></canvas></div><div class="row" style="margin-top:10px"><button id="alab" type="button" aria-pressed="true">Labels</button><button id="aprev" type="button">Previous</button><button id="anext" type="button">Next</button></div></div>
+<div id="atext" style="display:grid;gap:16px;align-content:start" aria-live="polite"></div></div>
+</div></section>
+
+<style>
+#trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}@media(max-width:700px){#trio{grid-template-columns:minmax(0,1fr)}}
+#trio figure{margin:0;display:grid;gap:6px;align-content:start}#trio canvas{height:120px;background:#000}#trio canvas+canvas{height:16px}#trio b{font-size:34px;line-height:1;color:var(--red)}
+.cg{background:#050304;color:#f4eceb;border-radius:12px;padding:16px;display:grid;gap:12px}
+.cgp{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px;font-size:13px}.cgy{display:flex;flex-direction:column;justify-content:space-between;text-align:right}
+#cgm{position:relative;touch-action:pan-y;cursor:ew-resize}#cg{height:clamp(170px,22vw,250px)}#cgb{height:26px;margin-top:4px}
+#cgw{position:absolute;top:0;bottom:0;border:3px solid #fff;box-shadow:0 0 0 2px #050304;pointer-events:none}
+#cgx{position:absolute;top:0;height:9px;background:#fff;pointer-events:none}
+.tag{position:absolute;background:rgba(5,3,4,.84);color:#fff;padding:2px 7px;pointer-events:none;font-weight:600;transform:translateX(-50%);white-space:nowrap}
+.cgt{position:relative;height:26px}.cgt span{position:absolute;top:5px}@media(max-width:600px){.tag{font-size:13px;padding:1px 5px}}
+.cgr{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:end}.cgr div{font-size:14px;color:#cdb9b7}.cgr b{display:block;font-size:34px;line-height:1.05;color:var(--sun);font-variant-numeric:tabular-nums}
+.cg button{background:#1d1213;color:#fff;border-color:#573436}
+.scale{height:22px;background:linear-gradient(90deg,#8d0d12,#b81a14 45%,#e0701a 62%,#ffb41d 82%,#ffe52e)}
+.blocks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:14px}.blocks i{display:block;height:26px;margin-bottom:4px}
+</style>
+<section id="nirs" class="band"><div class="in">
+<div style="display:grid;gap:10px"><h2>The lipid map is what makes this system different</h2>
+<p>The Dualpro catheter collects near-infrared spectra and ultrasound on the same pullback. Each point on the wall gets a probability, from 0 to 1, of containing lipid core. The unrolled map is the chemogram: distance runs along it, circumference runs up it.</p></div>
+<div class="cg"><h3>Read a chemogram: slide the 4 mm window</h3>
+<div class="cgp"><div class="cgy" style="grid-row:1;padding-bottom:32px"><span>360°</span><span>180°</span><span>0°</span></div>
+<div id="cgm"><canvas id="cg" role="img" aria-label="Simulated lipid chemogram of a 60 mm pullback with one large and one small yellow lipid area"></canvas><canvas id="cgb"></canvas><div id="cgx"></div><div id="cgw"></div><span class="tag" style="left:36%;top:30%">Large lipid pool</span><span class="tag" style="left:84%;top:50%">Small pool</span><span class="tag" style="left:26%;top:63%">Guidewire shadow</span></div>
+<span></span><div class="cgt"><span style="left:0">0 mm</span><span style="left:33.3%;transform:translateX(-50%)">20</span><span style="left:66.7%;transform:translateX(-50%)">40</span><span style="right:0">60 mm</span></div></div>
+<input type="range" id="cgs" min="0" max="56" step="0.5" value="33" aria-label="Start of the 4 mm window in millimetres">
+<div class="cgr"><div><b id="cgv"></b>LCBI inside your window</div><div><b id="cgn"></b>maxLCBI<sub>4mm</sub> (white bar on top)</div><button id="cgj" type="button">Jump to the maximum</button></div>
+<p id="cgo" aria-live="polite" style="min-height:3.1em"></p><p class="small" style="color:#cdb9b7">Distal is on the left. Upper strip: chemogram. Lower strip: block chemogram, one block per 2 mm. Simulated from the same artery as the pullback above, before PCI.</p></div>
+<h3>Three patterns to compare</h3><div id="trio"></div>
+<div class="two" style="align-items:start"><div style="display:grid;gap:14px">
+<div><div class="scale"></div><div class="row small mute" style="justify-content:space-between"><span>Probability 0</span><span>0.6 counts as lipid</span><span>1</span></div></div>
+<p><b>LCBI</b> is the share of readable pixels above 0.6, multiplied by 1,000. <b>maxLCBI<sub>4mm</sub></b> is the highest value in any 4 mm window, and it is the number the outcome studies used.</p>
+<div class="blocks"><div><i style="background:#c0161a"></i>Below 0.57</div><div><i style="background:#ee7d1b"></i>0.57 to 0.84</div><div><i style="background:#d9b26a"></i>0.84 to 0.98</div><div><i style="background:#ffe52e"></i>Above 0.98</div></div>
+<p class="small mute">Block chemogram: each 2 mm block takes the colour of its 90th-percentile probability.</p></div>
+<ul class="list">
+<li><b>What it predicts.</b> In the LRP study (1,271 followed patients), a segment above 400 had an adjusted hazard ratio of 3.39 (95% CI 1.85 to 6.20) for a non-culprit event. Per patient it was 1.89 (1.26 to 2.83).</li>
+<li><b>Add plaque burden.</b> In PROSPECT II (898 patients after recent MI), lesions with both high lipid and large plaque burden had a 4-year event rate of 7.0%.</li>
+<li><b>Keep it in proportion.</b> Most yellow plaques stay quiet. Yellow is a risk marker and a reason to press lipid lowering. It is not, alone, an established reason to stent.</li>
+<li><b>It does not give depth.</b> NIRS says "lipid is here on the circumference". Use the IVUS frame to see how deep and how much plaque.</li>
+<li><b>Watch the speed.</b> maxLCBI<sub>4mm</sub> read higher at 2.0 than at 0.5 mm/s in a paired study, so use one speed for serial comparisons.</li>
+<li><b>Dark streak.</b> A thin black line running the length of the map is usually guidewire shadow, not tissue.</li>
+</ul></div></div></section>
+
+<style>
+.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:22px 32px}.steps li{counter-increment:s;padding-left:48px;position:relative}.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--sun);color:#241400;display:grid;place-items:center;font-weight:700}
+.steps h3{margin-bottom:4px;padding-top:5px}
+#makoto{background:var(--deep);color:#fff}#makoto a{color:var(--sun)}
+.spec{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 24px}.spec b{display:block;font-size:28px;line-height:1.1;color:var(--sun)}.spec div{font-size:14px;color:#ffe3e0}
+.cath svg{display:block;width:100%;min-width:680px;height:auto}
+</style>
+<section id="makoto" class="band"><div class="in">
+<div style="display:grid;gap:10px"><h2>Using the Makoto with a Dualpro catheter</h2><p>Console, controller (the motor that spins and pulls the core) and a single-use catheter. The Clarispro catheter fits the same console and gives IVUS only.</p></div>
+<div class="cath scroll"><svg viewBox="0 0 1000 235" role="img" aria-label="Schematic of the catheter tip: guidewire, tip, imaging window, imaging core and reinforcement sleeve" font-family="Archivo,Arial,sans-serif" font-size="16" fill="#fff">
+<defs><linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".45" stop-color="#ffd9d4" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient><linearGradient id="mt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#a7a2a6"/><stop offset="1" stop-color="#4c474b"/></linearGradient></defs>
+<path d="M0 128H70Q95 128 108 121L225 100Q250 82 330 74H1000" fill="none" stroke="#e9e3e3" stroke-width="4"/>
+<path d="M92 108Q100 98 130 96L225 90H760V146H225L130 138Q100 136 92 128Z" fill="#c9515a"/><path d="M92 108Q100 98 130 96L225 90H760V146H225L130 138Q100 136 92 128Z" fill="url(#sh)"/>
+<rect x="760" y="86" width="240" height="64" fill="#3d060b"/><rect x="760" y="86" width="240" height="64" fill="url(#sh)" opacity=".6"/>
+<g stroke="url(#mt)" stroke-width="13" fill="none"><path d="M432 118.1H1000" stroke="#a7a2a6"/></g><path d="M440 112H1000M440 124H1000" stroke="#5a5458" stroke-dasharray="3 4"/>
+<rect x="372" y="104" width="66" height="28" rx="6" fill="url(#mt)"/><rect x="384" y="101" width="22" height="7" fill="#7ec8ff"/><circle cx="422" cy="106" r="5" fill="#ffd21f"/>
+<path d="M386 98L374 26H414L404 98Z" fill="#7ec8ff" opacity=".42"/><path d="M420 100L432 40M425 100L450 46" stroke="#ffd21f" stroke-width="3"/>
+<g stroke="#fff" stroke-width="1.5" fill="none"><path d="M112 142V176M600 150V176M880 154V176M405 134V198"/></g>
+<text x="20" y="196">Rounded tip, 2.4 F</text><text x="8" y="112">0.014" wire</text><text x="540" y="196">Clear imaging window, 3.2 F</text><text x="800" y="196">Reinforcement sleeve, 3.4 F</text><text x="300" y="219">Rotating core at READY, 16 mm from the tip</text><text x="238" y="30">Ultrasound beam</text><text x="460" y="48">Near-infrared light</text></svg></div>
+<p class="small">Schematic, not to scale. The monorail wire runs outside the imaging window, which is why it appears in the frame.</p>
+<div class="spec"><div><b>35–65 MHz</b>bandwidth, 50 MHz nominal centre</div><div><b>20 µm</b>theoretical axial resolution</div><div><b>16 mm</b>image diameter, about 8 mm depth</div><div><b>150 mm</b>longest pullback</div><div><b>6 F</b>guide, inner diameter 0.067" or more</div><div><b>0.5, 1, 2 mm/s</b>150 mm takes 5 min, 2.5 min or 75 s</div></div>
+<ol class="steps">
+<li><h3>Check it is safe</h3>Labelled contraindications: bacteraemia or sepsis, major coagulation abnormality, severe haemodynamic instability or shock, coronary spasm, total occlusion, unsuitable for PTCA or CABG.</li>
+<li><h3>Prime in the hoop</h3>Withdraw the core with the grey cap, then flush twice with the 3 mL syringe. Heparinised saline only. Never contrast, alone or mixed.</li>
+<li><h3>Connect and test</h3>Drape the controller, connect, and confirm READY. Run live IVUS: concentric bright rings mean a good prime. A dark image needs more saline.</li>
+<li><h3>Prepare the artery</h3>Anticoagulate as for PCI. Give intracoronary nitrate if pressure allows, so that you measure the vessel and not its tone.</li>
+<li><h3>Cross with the core at READY</h3>Advance over the wire under fluoroscopy until the image start is at least 10 mm beyond the lesion. Never push against resistance.</li>
+<li><h3>Pull back</h3>Hold catheter, guide and wire still. Disengage the guide slightly for ostial disease. No blood clearance or contrast flush is needed, unlike OCT.</li>
+<li><h3>Return to READY, then remove</h3>Withdraw with the wire held still. If it catches in a stent, stop and look on fluoroscopy before pulling. Prime again before reuse in the same patient.</li>
+<li><h3>Check the automatic borders</h3>Newer software draws lumen and EEM for you. Bench agreement for lumen area was about ±3.5 mm², which is large beside a 5.5 mm² target. Edit the contour at every frame you act on.</li>
+</ol>
+<p class="small">Know the rare harms: spasm, dissection, perforation, thrombus, air embolism, abrupt closure. In LRP, device-related events occurred in 0.4% of patients. This summary does not replace the instructions for use or supervised training.</p>
+</div></section>
+
+<style>
+.plan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}@media(max-width:820px){.plan{grid-template-columns:minmax(0,1fr)}}
+.plan>div{display:grid;gap:12px;align-content:start}
+.goal{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;align-items:baseline;border-top:1px solid var(--line);padding-top:10px}.goal b{font-size:25px;color:var(--red);white-space:nowrap}
+.calc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}@media(max-width:820px){.calc{grid-template-columns:minmax(0,1fr)}}
+.calc fieldset{border:0;margin:0;padding:18px;background:var(--bg);border-radius:10px;display:grid;gap:10px;align-content:start}legend{font-weight:700;font-size:19px;float:left;width:100%;margin-bottom:4px}
+.calc label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px}.calc input[type=number]{width:96px;height:44px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:0 10px}
+.calc label.ck{justify-content:start;min-height:44px}.ck input{width:22px;height:22px;flex:none;accent-color:#8c1119}
+.out b{font-size:32px;display:block;line-height:1.1;color:var(--red)}
+</style>
+<section id="pci" class="band soft"><div class="in">
+<div style="display:grid;gap:10px"><h2>Before the stent, plan. After the stent, prove it.</h2><p>Try the three stages in the simulator at the top: the calcium that is skipped before stenting is where the stent stays small.</p></div>
+<div class="plan">
+<div><h3>Before</h3>
+<div class="goal"><b>&lt; 50%</b><span>plaque burden where each stent edge will land. Avoid landing in lipid-rich plaque.</span></div>
+<div class="goal"><b>Length</b><span>distance between the two landing zones on a motorised pullback.</span></div>
+<div class="goal"><b>Diameter</b><span>use the reference vessel (EEM) where the wall is healthy, and the reference lumen where there is plaque.</span></div>
+<div class="goal"><b>Calcium</b><span>arc above 180° or length above 5 mm should prompt modification. The matching 0.5 mm thickness rule comes from OCT, because IVUS cannot see through calcium.</span></div></div>
+<div><h3>After</h3>
+<div class="goal"><b>&gt; 5.5 mm²</b><span>minimum stent area outside the left main</span></div>
+<div class="goal"><b>&gt; 80%</b><span>minimum stent area ÷ mean reference lumen area</span></div>
+<div class="goal"><b>&lt; 0.4 mm</b><span>gap behind struts can be left. Correct a larger gap that runs over 1 mm where feasible.</span></div>
+<div class="goal"><b>Edges</b><span>treat a dissection that reaches media with arc above 60° and length above 3 mm.</span></div></div>
+<div><h3>Left main</h3>
+<div class="goal"><b>6 mm²</b><span>most-cited lumen area for significance. Between 4.5 and 6, add physiology.</span></div>
+<div class="goal"><b>10 · 7 · 6</b><span>mm² targets for left main, LAD ostium and circumflex ostium with two stents (2026 European consensus)</span></div>
+<div class="goal"><b>8 · 7 · 6 · 5</b><span>older rule (Kang, 2011): left main, confluence, LAD ostium, circumflex ostium</span></div>
+<div class="goal"><b>Twice</b><span>pull back from the LAD and the circumflex. One run can cut the left main obliquely and overstate its area.</span></div></div>
+</div>
+<p class="small mute">Outside the left main, a small lumen area alone does not prove ischaemia. Use physiology to decide whether to treat, and IVUS to decide how.</p>
+<form class="calc" id="calc">
+<fieldset><legend>Stent expansion</legend><label>Minimum stent area, mm² <input id="msa" type="number" inputmode="decimal" step="0.1" min="0" value="4.6"></label><label>Distal lumen area, mm² <input id="dref" type="number" inputmode="decimal" step="0.1" min="0" value="6.0"></label><label>Proximal lumen area, mm² <input id="pref" type="number" inputmode="decimal" step="0.1" min="0" value="9.0"></label><div class="out" id="oexp" aria-live="polite"></div></fieldset>
+<fieldset><legend>Plaque burden</legend><label>EEM area, mm² <input id="eem" type="number" inputmode="decimal" step="0.1" min="0" value="13.5"></label><label>Lumen area, mm² <input id="lum" type="number" inputmode="decimal" step="0.1" min="0" value="7.4"></label><div class="out" id="opb" aria-live="polite"></div></fieldset>
+<fieldset><legend>IVUS calcium score</legend><label class="ck"><input type="checkbox" id="c1" checked>Superficial calcium over 270° for more than 5 mm</label><label class="ck"><input type="checkbox" id="c2" checked>360° superficial calcium</label><label class="ck"><input type="checkbox" id="c3">Calcified nodule</label><label class="ck"><input type="checkbox" id="c4">Vessel diameter under 3.5 mm</label><div class="out" id="oca" aria-live="polite"></div></fieldset>
+</form><p class="small mute">Opening values are examples. The calcium score was derived in lesions with more than 270° of superficial calcium.</p>
+</div></section>
+
+<style>
+.ag{display:grid;gap:12px}.ar{display:grid;grid-template-columns:132px minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1.1fr);gap:8px 24px;border-top:1px solid var(--line);padding:16px 0 4px;align-items:start}
+.ar canvas{background:#050304;border-radius:8px}.ar canvas.f{aspect-ratio:1}.ar canvas.c{height:92px}.ar h4{margin:0 0 4px;font-size:18px;line-height:1.2}.ar p{font-size:15px}.ar em{font-style:normal;font-weight:600;color:var(--red);display:block;font-size:14px}
+@media(max-width:820px){.ar{grid-template-columns:96px minmax(0,1fr)}.ar>div:nth-child(n+3){grid-column:1/-1}.ar canvas.c{height:72px}}
+.key{background:var(--deep);color:#fff;border-radius:10px;padding:20px 22px;display:grid;gap:8px}.key p{max-width:80ch}
+</style>
+<section id="act" class="band"><div class="in">
+<div style="display:grid;gap:10px"><h2>What to do with each finding</h2><p>Picture first, then the action on the table, then what follows. Local protocol, the patient's bleeding risk and operator judgement still decide.</p></div>
+<div class="key"><h3>The lipid map changes three decisions, not the decision to stent</h3><p>Where the stent edges land, how ready you are for slow flow, and how hard you treat LDL cholesterol. Whether to stent still rests on symptoms, ischaemia and clinical setting.</p></div>
+<div class="ag" id="acts"></div>
+<p class="small mute">LDL goal: ESC very-high-risk target, unchanged in the 2025 update. PREVENT: 1,606 patients. CANARY: 31 lesions randomised to a filter or not. Drug and device choices without a cited trial reflect usual practice.</p>
+</div></section>
+
+<style>
+#forest{display:grid;gap:2px}.fr{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.6fr) 128px;gap:16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.fr b{display:block}.fr span{font-size:14px;color:var(--mute)}.fr .n{font-size:14px;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink)}
+.tk{position:relative;height:34px}.tk::before{content:"";position:absolute;left:66.7%;top:-10px;bottom:-10px;border-left:2px solid var(--ink)}.tk i{position:absolute;top:16px;height:3px;background:currentColor}.tk u{position:absolute;top:10px;width:15px;height:15px;margin-left:-7px;background:currentColor}
+.good{color:var(--ok)}.flat{color:var(--red)}
+@media(max-width:620px){.fr{grid-template-columns:minmax(0,1fr) 118px}.fr .tk{grid-column:1/-1;grid-row:2}.fr.small>span{display:none}.fr.small>div{grid-column:1/-1}}
+</style>
+<section id="evidence" class="band"><div class="in">
+<div style="display:grid;gap:10px"><h2>The trials mostly favour IVUS, but 2026 complicated the story</h2>
+<p>Hazard ratios for each trial's primary endpoint, IVUS or intravascular imaging against angiography guidance. Left of the line favours imaging.</p></div>
+<div><div id="forest"></div><div class="fr small"><span></span><div style="position:relative;height:22px"><span style="position:absolute;left:0">0.25</span><span style="position:absolute;left:33.3%;transform:translateX(-50%)">0.5</span><span style="position:absolute;left:66.7%;transform:translateX(-50%)">1</span><span style="position:absolute;right:0">2</span></div><span></span></div></div>
+<div class="two" style="align-items:start"><ul class="list">
+<li><b>Why might 2026 differ?</b> In IVUS-CHIP only 48% met the preset stent targets, and control event rates were lower than planned. In OPTIMAL, IVUS changed the procedure in 29%. Across all trials the benefit was larger in Asia and has shrunk over time.</li>
+<li><b>Reaching the target matters.</b> In ULTIMATE, failure was 1.6% when every IVUS criterion was met and 4.4% when not. That comparison is not randomised, so easier lesions may explain part of it.</li>
+</ul><ul class="list">
+<li><b>Guidelines.</b> Imaging guidance is class 1, level A in the 2024 ESC chronic coronary guideline for complex lesions, and class 1 in the 2025 ACC/AHA guideline for ACS with left main or complex lesions. Both predate the 2026 trials.</li>
+<li><b>Cost.</b> IVUS added about 23 to 25 minutes in the two neutral trials. OPTIMAL also counted more strokes (3% against 1%; HR 3.11, 95% CI 1.00 to 9.65), from few events.</li>
+</ul></div></div></section>
+
+<style>
+#qz{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(18px,3vw,40px);align-items:start}@media(max-width:760px){#qz{grid-template-columns:minmax(0,1fr)}}
+#qc{aspect-ratio:1}#opts{display:grid;gap:8px}#opts button{text-align:left}#opts .y{background:var(--ok);color:var(--bg);border-color:var(--ok)}#opts .x{background:var(--deep);color:#fff;text-decoration:line-through}
+#why{min-height:5em}
+#sources ol{margin:0;padding-left:22px;columns:2;column-gap:44px;font-size:15px}#sources li{break-inside:avoid;margin-bottom:9px}@media(max-width:760px){#sources ol{columns:1}}
+</style>
+<section id="quiz" class="band soft"><div class="in"><div class="row" style="justify-content:space-between"><h2>Ten-frame quiz</h2><span id="score" class="mute"></span></div>
+<div id="qz"><div class="black"><canvas id="qc" role="img" aria-label="Quiz frame"></canvas></div><div style="display:grid;gap:14px"><h3 id="qt"></h3><div id="opts"></div><p id="why" aria-live="polite"></p><div class="row"><button id="qn" class="go" type="button">Next frame</button></div></div></div></div></section>
+
+<section id="sources" class="band"><div class="in"><h2>Sources and real clinical frames</h2>
+<ol>
+<li><a href="https://bostonscientific.com/content/dam/boston-scientific-india/avvigo_plus/IVUS_e-casebook_IC-1992207-AA.pdf">IVUS e-casebook</a>, Boston Scientific: 30 clinical frame types</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4960070/figure/f1">Plaque phenotypes on greyscale IVUS</a>, Cardiovasc Diagn Ther 2016</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6309719/figure/fig2">Suboptimal stent results on IVUS</a>, Indian Heart J 2018</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7666920">Intracoronary NIRS: role and applications</a>, with clinical chemograms, 2020</li>
+<li><a href="https://nipro-group.picturepark.com/v/qFS8xYO6/DFEAA9B1B52FA677C38BA691EA4AF7EE3AE1BEDF.pdf">Makoto and Dualpro data sheet</a>, Nipro</li>
+<li><a href="https://www.infraredx.com/wp-content/uploads/2025/11/IFU0158rJ.multi-TVC-C195-42-Instructions-for-Use.pdf">Dualpro instructions for use</a>, Infraredx</li>
+<li><a href="https://www.accessdata.fda.gov/cdrh_docs/pdf24/K241576.pdf">FDA 510(k) K241576</a>: indications and automatic contouring</li>
+<li>Waksman, LRP study, Lancet 2019. <a href="https://doi.org/10.1016/S0140-6736(19)31794-5">doi</a></li>
+<li>Erlinge, PROSPECT II, Lancet 2021. <a href="https://doi.org/10.1016/S0140-6736(21)00249-X">doi</a></li>
+<li><a href="https://link.springer.com/article/10.1007/s12928-025-01124-7">Pullback speed and maxLCBI4mm</a>, 2025</li>
+<li>Räber, EAPCI consensus on imaging-guided PCI, Eur Heart J 2018. <a href="https://doi.org/10.1093/eurheartj/ehy285">doi</a></li>
+<li>Imaging for left main PCI, clinical consensus, Eur Heart J 2026. <a href="https://doi.org/10.1093/eurheartj/ehag353">doi</a></li>
+<li>Zhang, IVUS calcium score, Circ Cardiovasc Interv 2021. <a href="https://doi.org/10.1161/CIRCINTERVENTIONS.120.010296">doi</a></li>
+<li>ULTIMATE, JACC 2018. <a href="https://doi.org/10.1016/j.jacc.2018.09.013">doi</a></li>
+<li>RENOVATE-COMPLEX-PCI, NEJM 2023. <a href="https://doi.org/10.1056/NEJMoa2216607">doi</a></li>
+<li>IVUS-ACS, Lancet 2024. <a href="https://doi.org/10.1016/S0140-6736(24)00282-4">doi</a></li>
+<li><a href="https://citoday.com/news/IVUS-CHIP-and-OPTIMAL-Studies-Probe-Role-of-IVUS-in-Complex-PCI-and-Left-Main-Disease">IVUS-CHIP and OPTIMAL results</a>, March 2026</li>
+<li><a href="https://www.acc.org/latest-in-cardiology/articles/2026/03/25/21/27/mon-1045am-dkcrush-acc-2026">DKCRUSH VIII results</a>, March 2026</li>
+<li><a href="https://academic.oup.com/ehjopen/article/6/5/oeag136/8789870">Pooled analysis of imaging-guided PCI trials</a>, Eur Heart J Open 2026</li>
+<li><a href="https://www.acc.org/latest-in-cardiology/clinical-trials/2024/04/05/14/07/prevent">PREVENT trial summary</a>, preventive PCI, 2024</li>
+<li>CANARY, lipid-rich plaque and distal protection, JACC Cardiovasc Interv 2015. <a href="https://doi.org/10.1016/j.jcin.2015.01.032">doi</a></li>
+<li><a href="https://www.escardio.org/communities/councils/cardiology-practice/education/cardiopractice/what-is-new-in-the-2025-focused-update-of-the-2019-esc-eas-guidelines-for-the-m/">2025 ESC dyslipidaemia update</a>: LDL goals unchanged</li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11632525">2024 ESC class 1A recommendation</a> and <a href="https://acc.org/latest-in-cardiology/journal-scans/2025/02/27/17/01/acc-aha-issue-new-acute-coronary-syndromes-guideline">2025 ACC/AHA ACS guideline</a></li>
+</ol><p class="small mute">Journal abstracts retrieved through PubMed. General image-reading descriptions follow standard IVUS teaching. For education only, compiled December 2026.</p></div></section>
+
+<script>
+{
+const $=i=>document.getElementById(i),PI=Math.PI,TAU=2*PI,D=PI/180;
+const g=(z,c,w)=>Math.exp(-(((z-c)/w)**2)),cl=(x,a=0,b=1)=>x<a?a:x>b?b:x,ss=(a,b,x)=>{x=cl((x-a)/(b-a));return x*x*(3-2*x)};
+const ad=(a,b)=>{let d=(a-b)%TAU;if(d>PI)d-=TAU;if(d<-PI)d+=TAU;return Math.abs(d)};
+/* soft angular window: 1 inside, 0 outside. centre and full width in degrees */
+const win=(p,c,w,s=6)=>w>=355?1:1-ss(w/2-s/2,w/2+s/2,ad(p,c*D)/D);
+/* speckle */
+const NT=512,NR=230,RM=5,NW=512,NH=512,sp=new Float32Array(NW*NH);
+{let s=7;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296};
+const a=new Float32Array(NW*NH),b=new Float32Array(NW*NH);for(let i=0;i<a.length;i++){const m=Math.sqrt(-2*Math.log(rnd()+1e-9)),t=TAU*rnd();a[i]=m*Math.cos(t);b[i]=m*Math.sin(t)}
+const sm=q=>{const o=new Float32Array(q.length);for(let y=0;y<NH;y++)for(let x=0;x<NW;x++){let v=0;for(let k=-3;k<=3;k++)v+=q[((y+k)&511)*NW+x]*(4-Math.abs(k));o[y*NW+x]=(v+.55*(q[((y+1)&511)*NW+((x+1)&511)]))/6.7}return o};
+const A=sm(a),B=sm(b);for(let i=0;i<sp.length;i++)sp[i]=Math.hypot(A[i],B[i])}
+const N1=(p,k,s)=>Math.sin(p*k+s)*.6+Math.sin(p*(k*2+1)+s*2.3)*.4;
+/* frame tables */
+const NP=720;
+function prep(f){if(f.T)return f;const T={L:new Float32Array(NP),E:new Float32Array(NP),S:f.S?new Float32Array(NP):null,k:[]};
+for(let i=0;i<NP;i++){const p=i/NP*TAU;T.E[i]=f.E(p);T.L[i]=Math.min(f.L(p),T.E[i]-.13);if(T.S)T.S[i]=f.S(p)}
+for(const q of f.fx||[]){const w=new Float32Array(NP);for(let i=0;i<NP;i++)w[i]=win(i/NP*TAU+.05*N1(i/NP*TAU,9,q.c),q.c,q.w,q.s||8);T.k.push({...q,W:w})}
+f.T=T;return f}
+const area=t=>{let s=0;for(const r of t)s+=r*r;return s*PI/NP};
+function ray(f,ti,out,o){const T=f.T;let th=ti/NT*TAU;if(f.nurd)th+=f.nurd*Math.sin(th*1)*.55+f.nurd*.2*Math.sin(3*th);
+const ct=Math.cos(th),st=Math.sin(th),dr=RM/NR,sd=(f.seed||0)*37|0;let tr=f.air?.28:1,ca=0,wsh=1;
+const nt=(ti*NW/NT|0);
+for(let i=0;i<NR;i++){const r=(i+.5)*dr;let e=0,a=0,sk=1,v;
+if(r<.54){v=r<.17?.02:Math.abs(r-.5)<.03?.62:Math.abs(r-.36)<.025?.42:Math.abs(r-.25)<.02?.25:.05;out[o+i]=f.air?v+.35*Math.exp(-((r-.5)**2)/.02):v;continue}
+const x=r*ct-f.cx,y=r*st-f.cy,rho=Math.hypot(x,y);let ph=Math.atan2(y,x);if(ph<0)ph+=TAU;const j=(ph/TAU*NP|0)%NP,L=T.L[j],E=T.E[j],t=E-L;
+const zn=rho<L?0:rho<E-.13?1:rho<E?2:3;
+if(zn===0){e=.1;a=.02;sk=1.2}
+else if(zn===1){const q=rho-L;e=q<.07?.6:(f.pl||.36);a=f.pa||.1}
+else if(zn===2){e=.05;a=.03}
+else{e=.72*Math.exp(-(rho-E)/.75)+.15;a=.24}
+for(const k of T.k){const w=k.W[j];if(w<.02)continue;
+if(k.t==='ca'){const d=k.d+.05*N1(ph,13,k.c);if(rho>L+d&&rho<L+d+(k.h||.22)&&rho<E+.1){e=e*(1-w)+1.25*w;sk=.45;a=Math.max(a,26*w);if(!ca)ca=r}}
+else if(k.t==='at'){if(rho>L+.18&&rho<E){e=e*(1-w)+(k.e||.42)*w;a=Math.max(a,k.a*w)}}
+else if(k.t==='ec'){const u=(rho-L-t*.22)/(t*.5);if(u>0&&u<1)e=e*(1-w)+.07*w}
+else if(k.t==='gap'){const h=k.h*Math.sqrt(w);if(rho>L+k.d&&rho<L+k.d+h){e=e*(1-w)+.1*w}else if(rho>L&&rho<=L+k.d)e=.75}
+else if(k.t==='hm'){if(rho>E-.13-k.h*w&&rho<E-.1)e=.56,sk=.7;else if(Math.abs(rho-(E-.13-k.h*w))<.05)e=.85}
+else if(k.t==='br'){if(rho>L-.05)e=e*(1-w)+.12*w,a*=1-w}}
+for(const b of f.bl||[]){const d=Math.hypot(x-b[0],y-b[1])+.06*N1(ph,11,b[0]);if(d<b[2]&&rho<L+.03){e=(b[3]||.34)*(d>b[2]-.06?1.35:1);a=.45;sk=1.25}}
+if(T.S){const S=T.S[j],n=f.n||11,u=((ph*n/TAU+(f.rot||0))%1+1)%1,dd=Math.abs(u-.5)*TAU/n*S;if(Math.abs(rho-S)<.06&&dd<.1){e=1.35;sk=.35;a=Math.max(a,9)}}
+if(f.wire){const d=Math.hypot(r*ct-f.wire[0],r*st-f.wire[1]);if(d<.1){e=1.4;sk=.3;a=Math.max(a,22)}}
+const n=sp[((nt+sd)&511)*NW+((i*2+sd*5)&511)];
+v=e*tr*(1-sk*.62+sk*.62*n*1.5);
+if(ca)v+=.09*Math.exp(-(((r-ca*2)/.09)**2));
+if(f.air&&((r*2.2)%1)<.12)v+=.12*Math.exp(-r*.5);
+out[o+i]=v+.012*n;tr*=Math.exp(-a*dr)}}
+/* scan conversion */
+const luts={};function lut(N){if(luts[N])return luts[N];const V=5.5,id=new Int32Array(N*N).fill(-1),fr=new Float32Array(N*N),fi=new Float32Array(N*N);
+for(let y=0;y<N;y++)for(let x=0;x<N;x++){const a=(x+.5)/N*2*V-V,b=(y+.5)/N*2*V-V,r=Math.hypot(a,b);if(r>=RM-.03)continue;let t=Math.atan2(b,a);if(t<0)t+=TAU;const u=t/TAU*NT,q=Math.max(0,r/RM*NR-.5);id[y*N+x]=(u|0)%NT*NR+(q|0);fr[y*N+x]=u%1;fi[y*N+x]=q%1}
+return luts[N]={id,fr,fi}}
+const pol=new Float32Array(NT*NR+NR);
+const nc=p=>{const k=ss(.35,.95,p);return[Math.round(135+120*ss(0,.65,p)),Math.round(14+215*k),Math.round(18+20*k)]};
+function image(f,N){prep(f);for(let t=0;t<NT;t++)ray(f,t,pol,t*NR);
+const c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d'),im=x.createImageData(N,N),d=im.data,{id,fr,fi}=lut(N);
+for(let i=0;i<id.length;i++){const o=i*4;d[o+3]=255;const k=id[i];if(k<0)continue;let k2=k+NR;if(k2>=NT*NR)k2-=NT*NR;const a=fr[i],b=fi[i],v=(pol[k]*(1-b)+pol[k+1]*b)*(1-a)+(pol[k2]*(1-b)+pol[k2+1]*b)*a,q=255*Math.pow(cl(v),.8);d[o]=q;d[o+1]=q;d[o+2]=q*.97}
+x.putImageData(im,0,0);return c}
+function paint(cv,f,{N=440,lab=[],bord=false,nirs=null}={}){const w=cv.clientWidth||120,dp=Math.min(2,devicePixelRatio||1);cv.width=cv.height=Math.round(w*dp);
+const x=cv.getContext('2d');x.setTransform(cv.width/11,0,0,cv.width/11,cv.width/2,cv.width/2);x.imageSmoothingQuality='high';x.drawImage(image(f,N),-5.5,-5.5,11,11);const px=11/w;
+if(nirs)for(let i=0;i<180;i++){const p=nirs(i*2*D);x.fillStyle=p<0?'#140405':`rgb(${nc(p)})`;x.beginPath();x.arc(0,0,5.42,i*2*D,(i*2+2.3)*D);x.arc(0,0,5.06,(i*2+2.3)*D,i*2*D,true);x.fill()}
+x.strokeStyle='#8b7d7c';x.lineWidth=px;x.beginPath();for(let k=-4;k<=4;k++){x.moveTo(k,4.93);x.lineTo(k,5.02)}x.stroke();
+if(bord){const pth=t=>{x.beginPath();for(let i=0;i<=NP;i+=4){const p=i/NP*TAU,r=t[i%NP];x.lineTo(f.cx+r*Math.cos(p),f.cy+r*Math.sin(p))}x.closePath();x.stroke()};x.lineWidth=2*px;x.strokeStyle='#ffd21f';pth(f.T.S||f.T.L);x.strokeStyle='#fff';x.setLineDash([6*px,5*px]);pth(f.T.E);x.setLineDash([])}
+const fs=Math.max(13,w*.031)*px;x.font=`600 ${fs}px Archivo,Arial,sans-serif`;x.textBaseline='middle';
+for(const [tx,ty,lx,ly,s] of lab){const tw=x.measureText(s).width,X=cl(lx-tw/2,-5.35,5.35-tw);x.strokeStyle='#ffd21f';x.lineWidth=1.6*px;x.beginPath();x.moveTo(cl(tx,X,X+tw),ly+(ty>ly?fs*.75:-fs*.75));x.lineTo(tx,ty);x.stroke();x.fillStyle='#ffd21f';x.beginPath();x.arc(tx,ty,3*px,0,TAU);x.fill();x.fillStyle='rgba(5,3,4,.82)';x.fillRect(X-4*px,ly-fs*.75,tw+8*px,fs*1.5);x.fillStyle='#ffd21f';x.fillText(s,X,ly)}}
+
+/* ---------- pullback case ---------- */
+let state=0,z=38,bord=true,ring=true;const PE=200*D;
+const lipA=(z,p)=>{const n=.09*N1(p,5,z*.9)+.06*Math.sin(z*2.1+p*3);let v=.2+n;v=Math.max(v,(1.02+n)*win(p,205,215*g(z,38.5,6.5),36)*ss(.2,.55,g(z,38.5,6.2)));v=Math.max(v,(.86+n)*win(p,80,70*g(z,49,3),30)*ss(.3,.7,g(z,49,2.6)));return cl(state?v*.86:v)};
+const arcAt=z=>{const a=385*Math.exp(-(((z-24)/5)**4));return a<25?0:Math.min(360,a)};
+function caseF(z,st=state){const Em=1.55+.011*z+.2*g(z,38,6),t=.28+.35*g(z,24,6)+.8*g(z,38,6),Lp=Em-t,ec=.62*(t-.28);
+const inS=st&&z>=14&&z<=50,S=inS?(st===1?1.36-.24*g(z,24,4):1.5+.008*(z-14)-.1*g(z,24,4)):0;
+const E=p=>Em*(1+.018*Math.cos(2*p+z*.05)),Lw=p=>Lp*(1+.03*Math.cos(3*p+z*.2))-ec*Math.cos(p-PE);
+const mal=inS&&S<Lp-.12,Sf=p=>S*(1+.012*Math.cos(2*p));const k=inS&&!mal?0:ec;
+const f={cx:.18+k*Math.cos(PE)*.75,cy:.1+k*Math.sin(PE)*.75,E:p=>inS?Math.max(E(p),S+.3):E(p),L:p=>inS?(mal?Math.max(Lw(p),S+.02):S+.03):Lw(p),fx:[],seed:z*2,wire:[.72*Math.cos(1.05),.72*Math.sin(1.05)],rot:z*.37,n:11};
+if(inS)f.S=Sf;const a=arcAt(z);if(a)f.fx.push({t:'ca',c:PE/D,w:a,d:.09});
+const l=g(z,38.5,6);if(l>.3)f.fx.push({t:'at',c:205,w:190*l,a:2.8*l,s:24});
+f.mal=mal?Lp-S:0;f.inS=inS;return prep(f)}
+const GX=240,GY=90;let grid;
+const mkGrid=(fn,len,wire=true)=>{const G=new Float32Array(GX*GY);for(let i=0;i<GX;i++)for(let j=0;j<GY;j++){const zz=(i+.5)/GX*len;G[j*GX+i]=wire&&Math.abs(j-15-1.5*Math.sin(zz*.12))<1.1?-1:fn(zz,j/GY*TAU)}return G};
+const lcbi=(G,i0,i1)=>{let n=0,y=0;for(let i=Math.max(0,i0);i<Math.min(GX,i1);i++)for(let j=0;j<GY;j++){const v=G[j*GX+i];if(v>=0){n++;if(v>.6)y++}}return n?Math.round(1000*y/n):0};
+const maxL=(G,len)=>{const w=Math.round(4/len*GX);let b=[0,0];for(let i=0;i+w<=GX;i++){const v=lcbi(G,i,i+w);if(v>b[0])b=[v,i]}return[b[0],b[1]/GX*len]};
+function drawG(cv,G){cv.width=GX;cv.height=GY;const x=cv.getContext('2d'),im=x.createImageData(GX,GY);G.forEach((v,i)=>{const c=v<0?[16,4,5]:nc(v);im.data.set([...c,255],i*4)});x.putImageData(im,0,0)}
+function drawB(cv,G,len){const nb=len/2;cv.width=nb*20;cv.height=16;const x=cv.getContext('2d'),w=GX/nb;for(let b=0;b<nb;b++){const a=[];for(let i=Math.round(b*w);i<Math.round((b+1)*w);i++)for(let j=0;j<GY;j++){const v=G[j*GX+i];if(v>=0)a.push(v)}a.sort((p,q)=>p-q);const v=a[Math.floor(a.length*.9)];x.fillStyle=v<.57?'#c0161a':v<.84?'#ee7d1b':v<=.98?'#d9b26a':'#ffe52e';x.fillRect(b*20+1,0,18,16)}}
+let mx;function strips(){grid=mkGrid(lipA,60);mx=maxL(grid,60);drawG($('ch'),grid);drawB($('bl'),grid,60);
+const cv=$('lv'),H=2*150;cv.width=GX;cv.height=H;const x=cv.getContext('2d'),im=x.createImageData(GX,H),a=new Float32Array(NR);
+for(let i=0;i<GX;i++){const f=caseF((i+.5)/GX*60);for(const s of[0,1]){ray(f,s?Math.round(NT*200/360):Math.round(NT*20/360),a,0);for(let k=0;k<150;k++){const v=255*Math.pow(cl(a[k]*.95),.8),y=s?149-k:150+k,o=(y*GX+i)*4;im.data[o]=im.data[o+1]=im.data[o+2]=v;im.data[o+3]=255}}}
+x.putImageData(im,0,0)}
+const AR=s=>{const f=caseF(s);return area(f.T.S||f.T.L)};
+const SN=['Before PCI','After stent','After optimisation'],JP=[['Distal reference',9],['Calcium',24],['Tightest point',38],['Proximal reference',55]],JS=[['Distal edge',14],['Calcium',24],['Old lipid site',38],['Proximal edge',49]];
+function text(f,a,pb){const c=arcAt(z);
+if(!state){if(z<14)return`<b>Distal reference.</b> Thin wall, plaque burden ${pb}%, under the 50% limit. A good place for the stent to land.`;
+if(z<30)return c>=270?`<b>Superficial calcium, about ${Math.round(c)}°.</b> A bright arc with black shadow behind it, so the EEM is hidden and its border here is a guess. Over 270° for more than 5 mm plus a full ring scores 2: plan calcium modification.`:`<b>Calcium shoulder.</b> The bright arc is shorter here. Move toward 24 mm to see it close into a ring.`;
+if(z<46)return`<b>Attenuated, lipid-rich plaque.</b> The wall fades to black with no bright leading edge, so this is not calcium. The ring turns yellow at the same clock position. Expect a higher risk of slow flow with ballooning.`;
+return z<52?`<b>Small second lipid pool.</b> Extend the landing zone past this rather than ending a stent on yellow.`:`<b>Proximal reference.</b> Plaque burden ${pb}%. Average this lumen area with the distal one to judge stent expansion.`}
+const e=Math.round(100*a/((AR0d+AR0p)/2));
+if(!f.inS)return`<b>${z<14?'Distal':'Proximal'} reference, no struts.</b> Check the first 5 mm beyond each edge for dissection, haematoma and plaque burden above 50%.`;
+if(state===1){if(z<31)return`<b>Underexpanded stent.</b> Stent area ${a.toFixed(1)} mm², ${e}% of the mean reference lumen. The calcium was never cracked, so the ring of struts stays small. This is the most important fault to fix.`;if(f.mal>.3)return`<b>Malapposition.</b> Blood speckle sits between struts and wall, with a gap near ${f.mal.toFixed(1)} mm. The stent was sized to the distal vessel. Post-dilate to the proximal reference.`;return`<b>Struts against plaque.</b> Stent area ${a.toFixed(1)} mm². Bright dots in a ring, each with a small shadow.`}
+return z<31&&z>17?`<b>Optimised.</b> After calcium modification and high-pressure post-dilatation the stent area is ${a.toFixed(1)} mm², ${e}% of the mean reference. It now passes both the 5.5 mm² and 80% checks.`:`<b>Well-apposed stent.</b> Struts touch the wall all round. Stent area ${a.toFixed(1)} mm².`}
+const st0=state;state=0;const AR0d=area(caseF(9,0).T.L),AR0p=area(caseF(55,0).T.L);state=st0;
+function show(){const f=caseF(z);paint($('xs'),f,{bord,nirs:ring?p=>ad(p,1.05)<.05?-1:lipA(z,p):null});
+const a=area(f.T.S||f.T.L),e=area(f.T.E),pb=Math.round(100*(e-area(f.T.L))/e),i=Math.round(z/60*GX);
+$('read').innerHTML=[[z.toFixed(1)+' mm','position'],[a.toFixed(1)+' mm²',f.inS?'stent area':'lumen area'],[(2*Math.sqrt(a/PI)).toFixed(1)+' mm','mean diameter'],[e.toFixed(1)+' mm²','EEM area'],[pb+'%','plaque burden'],[lcbi(grid,i-8,i+8),'LCBI, this 4 mm']].map(q=>`<div><b>${q[0]}</b>${q[1]}</div>`).join('');
+$('note').innerHTML=text(f,a,pb);$('head').style.left=`calc(${z/60*100}% - 1px)`;$('pos').value=z;
+$('jumps').innerHTML=(state?JS:JP).map(q=>`<button type="button" data-z="${q[1]}" aria-pressed="${q[1]===z}">${q[0]}</button>`).join('')}
+function setS(s){state=s;$('states').innerHTML=SN.map((n,i)=>`<button type="button" data-s="${i}" aria-pressed="${i===s}">${n}</button>`).join('');strips();show()}
+$('states').onclick=e=>{const b=e.target.closest('button');if(b)setS(+b.dataset.s)};
+$('jumps').onclick=e=>{const b=e.target.closest('button');if(b){stop();z=+b.dataset.z;show()}};
+let tm=0;const stop=()=>{clearInterval(tm);tm=0;$('play').textContent='Play pullback'};
+$('play').onclick=()=>{if(tm)return stop();if(z>=60)z=0;$('play').textContent='Pause';tm=setInterval(()=>{z=Math.min(60,z+.5);show();if(z>=60)stop()},110)};
+$('lab').onclick=e=>{bord=!bord;e.currentTarget.setAttribute('aria-pressed',bord);show()};$('nir').onclick=e=>{ring=!ring;e.currentTarget.setAttribute('aria-pressed',ring);show()};
+$('pos').oninput=e=>{stop();z=+e.target.value;show()};
+const sc=e=>{const r=$('strips').getBoundingClientRect();z=Math.round(cl((e.clientX-r.left)/r.width)*120)/2;show()};
+$('strips').onpointerdown=e=>{stop();sc(e);$('strips').setPointerCapture(e.pointerId)};$('strips').onpointermove=e=>{if(e.buttons)sc(e)};
+
+/* ---------- tracing ---------- */
+const TF=prep({cx:.35,cy:-.25,E:p=>2.45*(1+.03*Math.cos(2*p+.4)),L:p=>1.5+.42*Math.cos(p-.5)+.08*Math.cos(3*p),seed:11,wire:[-.5,.62],fx:[]});
+const H0=()=>({l:Array(8).fill(1.05),e:Array(8).fill(3.1)});let H=H0(),done=false;const off={l:0,e:PI/8};
+const rad=(k,p)=>{const u=((p-off[k])/TAU*8+16)%8,i=u|0,q=j=>H[k][(j+8)%8],t=u-i,a=q(i-1),b=q(i),c=q(i+1),d=q(i+2);return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)))};
+const pts=fn=>Array.from({length:120},(_,i)=>{const p=i/120*TAU,r=fn(p);return(TF.cx+r*Math.cos(p)).toFixed(3)+','+(TF.cy+r*Math.sin(p)).toFixed(3)}).join(' ');
+$('trs').innerHTML='<polygon id="sl" fill="none" stroke="#3ddc97" stroke-width=".05"/><polygon id="se" fill="none" stroke="#3ddc97" stroke-width=".05"/><polygon id="pl" fill="none" stroke="#ffd21f" stroke-width=".05"/><polygon id="pe" fill="none" stroke="#fff" stroke-width=".05" stroke-dasharray=".16 .12"/>'+['l','e'].map(k=>H[k].map((_,i)=>`<g class="h" tabindex="0" role="slider" aria-label="${k==='l'?'Lumen':'EEM'} point ${i+1}" data-k="${k}" data-i="${i}"><circle r=".5" fill="transparent"/><circle r=".16" fill="${k==='l'?'#ffd21f':'#fff'}" stroke="#000" stroke-width=".04"/></g>`).join('')).join('');
+function tdraw(){$('pl').setAttribute('points',pts(p=>rad('l',p)));$('pe').setAttribute('points',pts(p=>rad('e',p)));$('sl').setAttribute('points',done?pts(TF.L):'');$('se').setAttribute('points',done?pts(TF.E):'');
+document.querySelectorAll('#trs .h').forEach(h=>{const k=h.dataset.k,i=+h.dataset.i,p=off[k]+i*TAU/8,r=H[k][i];h.setAttribute('transform',`translate(${TF.cx+r*Math.cos(p)} ${TF.cy+r*Math.sin(p)})`);h.setAttribute('aria-valuenow',r.toFixed(2));h.setAttribute('aria-valuemin',.6);h.setAttribute('aria-valuemax',4)})}
+const tar=k=>{let s=0;for(let i=0;i<360;i++)s+=rad(k,i*D)**2;return s*PI/360};
+function tout(){const l=tar('l'),e=tar('e'),tl=area(TF.T.L),te=area(TF.T.E),pb=(a,b)=>Math.round(100*(b-a)/b);
+$('trout').innerHTML=`Yours: lumen <b>${l.toFixed(1)}</b> mm², EEM <b>${e.toFixed(1)}</b> mm², plaque burden <b>${pb(l,e)}%</b>.`+(done?`<br>Answer (green): lumen ${tl.toFixed(1)}, EEM ${te.toFixed(1)}, plaque burden ${pb(tl,te)}%. ${Math.abs(l-tl)/tl<.1&&Math.abs(e-te)/te<.1?'Both areas are within 10%. Good tracing.':(Math.abs(l-tl)/tl>=.1?(l>tl?'Your lumen is too generous: stop at the bright edge. ':'Your lumen is too tight: include all the blood speckle. '):'')+(Math.abs(e-te)/te>=.1?(e>te?'Your EEM runs into adventitia: come in to the dark ring.':'Your EEM is inside the media: go out to the far side of the dark ring.'):'')}`:'')}
+const mv=(k,i,r)=>{H[k][i]=cl(r,.6,4);tdraw();tout()};let dg=null;
+$('trs').onpointerdown=e=>{const h=e.target.closest('.h');if(!h)return;dg=[h.dataset.k,+h.dataset.i];$('trs').setPointerCapture(e.pointerId);e.preventDefault()};
+$('trs').onpointermove=e=>{if(!dg)return;const r=$('trs').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*11-5.5-TF.cx,y=(e.clientY-r.top)/r.height*11-5.5-TF.cy,p=off[dg[0]]+dg[1]*TAU/8;mv(dg[0],dg[1],x*Math.cos(p)+y*Math.sin(p))};
+$('trs').onpointerup=$('trs').onpointercancel=()=>dg=null;
+$('trs').onkeydown=e=>{const h=e.target.closest('.h'),s={ArrowUp:.05,ArrowRight:.05,ArrowDown:-.05,ArrowLeft:-.05}[e.key];if(h&&s){e.preventDefault();mv(h.dataset.k,+h.dataset.i,H[h.dataset.k][h.dataset.i]+s)}};
+$('chk').onclick=()=>{done=true;tdraw();tout()};$('rst').onclick=()=>{H=H0();done=false;tdraw();tout()};
+
+/* ---------- atlas ---------- */
+const CB='https://bostonscientific.com/content/dam/boston-scientific-india/avvigo_plus/IVUS_e-casebook_IC-1992207-AA.pdf',PH='https://pmc.ncbi.nlm.nih.gov/articles/PMC4960070/figure/f1',SO='https://pmc.ncbi.nlm.nih.gov/articles/PMC6309719/figure/fig2';
+const w0=[.55,.55],E1=(m,s=0)=>p=>m*(1+.02*Math.cos(2*p+s));
+const A=[
+{n:'Normal artery',f:{cx:.2,cy:.1,E:E1(2),L:p=>1.79,fx:[],seed:3,wire:w0},l:[[1.1,-.9,2.6,-4.4,'Blood speckle'],[-1.72,.3,-3.6,3.6,'Thin dark media'],[-.6,-2.3,-3.2,-4.4,'Bright adventitia'],[.55,.55,3,4.4,'Guidewire'],[-.45,-.2,-4,-1.6,'Catheter']],s:'Thin wall, round lumen, three-layer look. In young arteries the intima can be too thin to see.',m:'Use a segment like this as a reference for sizing.',p:'A single-layer wall is normal and not a poor image.',u:CB},
+{n:'Fibrous plaque',f:{cx:-.45,cy:.25,E:E1(2.4),L:p=>1.55+.5*Math.cos(p),fx:[],pl:.62,seed:5,wire:w0},l:[[-1.9,.3,-3.2,4.4,'Bright, even plaque'],[.35,-.7,-3,-4.4,'Lumen'],[-.4,-2.15,2.8,-4.4,'EEM still visible']],s:'Echoes as bright as the adventitia, with no shadow behind.',m:'Usually yields to standard preparation.',p:'Dense fibrous tissue can shadow slightly and be called calcium. Look for the hard leading edge.',u:CB},
+{n:'Attenuated plaque',f:{cx:-.5,cy:.1,E:E1(2.45),L:p=>1.4+.5*Math.cos(p),fx:[{t:'at',c:185,w:150,a:2.6,s:26}],seed:8,wire:w0},nir:p=>.2+.8*win(p,185,165,40),l:[[-1.65,.1,-3.1,-4.3,'No bright leading edge'],[-3.6,.5,-3,4.3,'Signal fades to black'],[1.7,.2,3.1,4.3,'Normal wall beyond']],s:'Dark behind the plaque without any calcium. Often lipid or necrotic core. The ring here is yellow over the same arc.',m:'Linked to slow or no flow after stenting, more so when it runs over 5 mm. Prepare for it, and cover the lesion fully.',p:'If you see a sharp bright edge first, it is calcium.',u:PH},
+{n:'Echolucent plaque',f:{cx:.5,cy:.1,E:E1(2.4),L:p=>1.4-.45*Math.cos(p),fx:[{t:'ec',c:0,w:100,s:30}],seed:14,wire:[-.55,.5]},nir:p=>.2+.66*win(p,0,80,40),l:[[2.0,.15,3,-4.3,'Dark pool in plaque'],[1.45,-.55,-2.4,-4.4,'Cap on the lumen side'],[2.8,.9,2.9,4.3,'Tissue visible behind']],s:'A dark zone inside plaque with tissue still visible behind it.',m:'May be a lipid pool, haemorrhage or necrotic core. The NIRS ring helps separate these.',p:'Greyscale IVUS alone cannot prove lipid.',u:PH},
+{n:'Superficial calcium',f:{cx:-.2,cy:.3,E:E1(2.35),L:p=>1.45+.2*Math.cos(p+1),fx:[{t:'ca',c:230,w:200,d:.08}],seed:17,wire:w0},l:[[-1.15,-.7,-3.2,-4.3,'Bright leading edge'],[-2.6,-2.1,-3.4,3.9,'Acoustic shadow'],[1.6,1.5,3,4.4,'EEM returns'],[-1.5,1.05,0,4.9,'End of the arc']],s:'A bright arc near the lumen with complete shadow behind. Measure its angle from the centre of the lumen. This one spans about 200°.',m:'Record arc and length, then score it. Arc above 180° or length above 5 mm should prompt modification.',p:'IVUS cannot measure calcium thickness. Faint repeating arcs deep in the shadow are reverberation, more common after atherectomy or on a smooth surface.',u:CB},
+{n:'Calcified nodule',f:{cx:-.25,cy:-.35,E:E1(2.4),L:p=>1.62-.7*Math.exp(-((ad(p,80*D)/.5)**2))+.05*Math.sin(p*9)*win(p,80,80),fx:[{t:'ca',c:80,w:78,d:.02,h:.3}],seed:19,wire:[-.62,.35]},l:[[-.05,.68,-3.1,4.3,'Convex into the lumen'],[.1,2.6,3,4.4,'Shadow'],[.6,.75,3.4,-3.6,'Irregular bright surface']],s:'Calcium that bulges into the lumen with an irregular surface.',m:'Scores a point for underexpansion. Expect an eccentric result and a higher chance of repeat revascularisation.',p:'Can be mistaken for thrombus. Thrombus lets sound through; calcium shadows.',u:PH},
+{n:'Thrombus',f:{cx:0,cy:-.2,E:E1(2.45),L:p=>1.95,fx:[],bl:[[-1.1,-.75,.72],[-1.35,.1,.6],[-.45,-1.3,.45]],seed:23,wire:[.6,.5]},l:[[-1.0,-1.0,-3,-4.3,'Lobulated mass'],[-.4,-1.55,2.8,-4.4,'Scintillating, layered'],[1.2,.8,3,4.4,'Free lumen']],s:'A lobulated mass in the lumen with uneven grey echoes. On live imaging it can shimmer or move.',m:'Think culprit lesion. Read it with the clinical picture and angiogram.',p:'Slow flow makes blood speckle dense and can mimic this. Saline or contrast injection clears stagnant blood but not thrombus. OCT is better here.',u:CB},
+{n:'Dissection',f:{cx:-.1,cy:.15,E:E1(2.35),L:p=>1.5,fx:[{t:'gap',c:330,w:95,d:.13,h:.42,s:44}],seed:29,wire:[-.5,.6]},l:[[1.05,-.52,3.1,-4.3,'Flap'],[1.5,-.75,3.4,-1.6,'Blood behind it'],[-1.9,.5,-3.1,4.3,'Intact wall']],s:'A thin moving flap with blood speckle behind it.',m:'At a stent edge, treat it if it reaches media, spans more than 60° and runs longer than 3 mm. Small ones usually heal.',p:'A wedge of guidewire shadow can look like a tear. The wire is bright, and its shadow is straight.',u:CB},
+{n:'Intramural haematoma',f:{cx:.35,cy:0,E:E1(2.45),L:p=>1.62-.5*Math.cos(p),fx:[{t:'hm',c:0,w:170,h:.78,s:120}],seed:31,wire:[-.5,.55]},l:[[2.15,.1,3,4.3,'Even crescent'],[1.5,-.5,2.9,-4.3,'Inner layer pushed in'],[-1.9,-.4,-3,-4.3,'Normal side']],s:'A smooth crescent inside the wall that pushes the inner layer toward the lumen and straightens it.',m:'Explains a new narrowing beyond a stent that looks like spasm on angiography. Find its full length before adding a stent.',p:'Nitrate fixes spasm but not haematoma. Contrast or air in the crescent can change its brightness.',u:CB},
+{n:'Well-expanded stent',f:{cx:.1,cy:.1,E:E1(2.4),L:p=>1.83,S:p=>1.8,n:12,rot:.3,fx:[],seed:37,wire:[.6,.5]},l:[[-1.68,.35,-3.1,4.3,'Struts on the wall'],[.4,-1.15,3,-4.4,'Round lumen']],s:'Evenly spaced bright dots in a round ring, flush with the wall.',m:'Find the smallest stent area on the pullback and test it against both references, then check each edge.',p:'One good frame is not enough. Expansion is judged at the worst frame.',u:CB},
+{n:'Underexpansion',f:{cx:.05,cy:.1,E:E1(2.35),L:p=>1.18+.18*Math.cos(2*p+.7),S:p=>1.15+.18*Math.cos(2*p+.7),n:11,fx:[{t:'ca',c:140,w:230,d:.18}],seed:41,wire:[.5,.55]},l:[[-.95,.4,-3.1,4.3,'Small oval stent'],[-1.35,-.35,-3.1,-4.3,'Calcium ring outside'],[1.4,-1.2,3,-4.4,'Compressed plaque']],s:'Struts touch the tissue, yet the ring is small and oval, about 4 mm² here. Calcium outside will not give.',m:'High-pressure non-compliant balloon first, then intravascular lithotripsy or other options by local practice. The best fix is preparation before the stent.',p:'Apposed does not mean expanded. These are separate checks.',u:SO},
+{n:'Malapposition',f:{cx:-.3,cy:.2,E:E1(2.65),L:p=>2.2,S:p=>1.62+.42*Math.cos(p-PI),n:11,rot:.2,fx:[],seed:43,wire:[-.1,.75]},l:[[.88,.35,3.1,4.3,'Struts off the wall'],[1.45,-.4,3.1,-4.3,'Blood speckle in the gap'],[-2.25,.4,-3.3,4.3,'Touching here']],s:'Blood speckle between the struts and the wall. The gap here is about 1 mm on one side.',m:'Correct a gap above 0.4 mm that runs over 1 mm where feasible, with a balloon sized to the local vessel. Make sure the wire is not behind struts.',p:'Struts crossing a side branch are not malapposed.',u:SO},
+{n:'Side branch',f:{cx:-.2,cy:0,E:E1(2.2),L:p=>1.72,fx:[{t:'br',c:15,w:58,s:14}],seed:47,wire:[-.5,.5]},l:[[2.6,.75,3.1,4.2,'Branch opening'],[1.25,-1.05,2.8,-4.3,'Wall ends cleanly'],[-1.95,.3,-3.1,4.3,'Main vessel wall']],s:'The wall opens and blood speckle continues outward. The opening closes again within a few frames.',m:'Branches are landmarks. Use them to match IVUS frames to the angiogram.',p:'Veins and pericardium also appear outside the artery. They never join the lumen.',u:CB},
+{n:'NURD',f:{cx:.3,cy:-.1,E:E1(2.35),L:p=>1.55+.3*Math.cos(p),nurd:1.15,fx:[{t:'ca',c:200,w:60,d:.1}],seed:53,wire:[.5,.55]},l:[[2.2,-.9,2.9,-4.3,'Stretched, smeared arc'],[-1.4,-.4,-3.1,4.3,'Shape is false']],s:'Non-uniform rotational distortion. The core spins unevenly, so parts of the image stretch and others compress.',m:'Do not measure this frame. Straighten the catheter outside the body, loosen the haemostatic valve, reduce guide bends and repeat.',p:'Only mechanical, rotating catheters do this, and Dualpro is one.',u:CB},
+{n:'Air in the sheath',f:{cx:.2,cy:.1,E:E1(2.2),L:p=>1.7,air:true,fx:[],seed:59,wire:w0},l:[[0,-.5,-3,-4.3,'Bright rings at the catheter'],[1.8,.9,3,4.3,'Wall almost lost']],s:'A dim image with bright halos around the catheter.',m:'Take the catheter out of the artery and prime it again with heparinised saline outside the body.',p:'Never flush air while the tip is in the coronary artery.',u:CB}];
+let ai=2,al=true;
+$('thumbs').innerHTML=A.map((a,i)=>`<button type="button" data-i="${i}"><canvas></canvas>${a.n}</button>`).join('');
+function atl(i){ai=(i+A.length)%A.length;const a=A[ai];paint($('ac'),a.f,{lab:al?a.l:[],nirs:a.nir});$('ac').setAttribute('aria-label','Simulated IVUS frame: '+a.n+'. '+a.s);
+$('atext').innerHTML=`<h3 style="font-size:28px">${a.n}</h3><dl><div><dt>What you see</dt><dd>${a.s}</dd></div><div><dt>What to do</dt><dd>${a.m}</dd></div><div><dt>Pitfall</dt><dd>${a.p}</dd></div></dl><p><a href="${a.u}">See published clinical frames</a></p>`;
+document.querySelectorAll('#thumbs button').forEach((b,k)=>b.setAttribute('aria-pressed',k===ai))}
+$('thumbs').onclick=e=>{const b=e.target.closest('button');if(b)atl(+b.dataset.i)};$('aprev').onclick=()=>atl(ai-1);$('anext').onclick=()=>atl(ai+1);$('alab').onclick=e=>{al=!al;e.currentTarget.setAttribute('aria-pressed',al);atl(ai)};
+
+/* ---------- chemogram trio ---------- */
+const ex=[['Low',(z,p)=>cl(.22+.1*N1(p,5,z*.8)+.52*g(z,22,2)*win(p,120,60,40)),'Little lipid. Mostly red.'],['Intermediate',(z,p)=>cl(.2+.1*N1(p,4,z*.7)+.85*win(p,230,135*g(z,18,6),40)*ss(.25,.6,g(z,18,5))),'A localised lipid pool.'],['High',(z,p)=>cl(.22+.1*N1(p,5,z*.6)+.9*win(p,190,275*g(z,20,8),40)*ss(.25,.55,g(z,20,7))),'A large lipid-rich plaque, above the 400 threshold.']];
+$('trio').innerHTML=ex.map(()=>'<figure><canvas></canvas><canvas></canvas><figcaption></figcaption></figure>').join('');
+document.querySelectorAll('#trio figure').forEach((f,i)=>{const G=mkGrid(ex[i][1],40),[a,b]=f.querySelectorAll('canvas');drawG(a,G);drawB(b,G,40);f.lastChild.innerHTML=`<b>${maxL(G,40)[0]}</b> maxLCBI<sub>4mm</sub><br><span class="mute">${ex[i][2]} Simulated.</span>`});
+
+/* ---------- chemogram reader ---------- */
+{const G=mkGrid((zz,p)=>{const k=state;state=0;const v=lipA(zz,p);state=k;return v},60),M=maxL(G,60);
+/* flip vertically so 0 degrees sits at the bottom */
+const F=new Float32Array(GX*GY);for(let j=0;j<GY;j++)for(let i=0;i<GX;i++)F[(GY-1-j)*GX+i]=G[j*GX+i];
+drawG($('cg'),F);drawB($('cgb'),G,60);$('cgn').textContent=M[0];$('cgx').style.left=M[1]/60*100+'%';$('cgx').style.width=$('cgw').style.width=4/60*100+'%';
+const go=q=>{q=cl(q,0,56);$('cgs').value=q;q=+$('cgs').value;const i=Math.round(q*4),v=lcbi(G,i,i+16);$('cgw').style.left=q/60*100+'%';$('cgv').textContent=v;
+$('cgo').textContent=v>400?'Above 400: the level tied to higher event risk in the LRP study. Check plaque burden on the matching IVUS frames, and avoid ending a stent here.':v>=250?'Between 250 and 400: LRP classed 250 or more as a large lipid-rich plaque. Its risk rose steadily with each 100 units.':v>0?'Below 250: some lipid, but a small amount in LRP terms.':'No pixels above 0.6 here. Red means low probability of lipid. It does not mean a normal wall: this artery has heavy calcium near 24 mm that NIRS does not show.'};
+$('cgs').oninput=e=>go(+e.target.value);$('cgj').onclick=()=>go(M[1]);
+const at=e=>{const b=$('cgm').getBoundingClientRect();go((e.clientX-b.left)/b.width*60-2)};
+$('cgm').onpointerdown=e=>{at(e);$('cgm').setPointerCapture(e.pointerId)};$('cgm').onpointermove=e=>{if(e.buttons)at(e)};go(33)}
+
+/* ---------- actions ---------- */
+{const AC=[
+['The lipid map before stenting'],
+['c0','Mostly red','Low lipid. Use it as a landing zone if plaque burden is also under 50%.','Red does not exclude calcium or fibrous plaque. Read the IVUS frame too.'],
+['c2','Yellow in the lesion you will stent','Cover the yellow segment from one clean reference to the other. Watch flow, ECG and pain after each inflation, and have your slow-flow drugs drawn up.','Do not place a filter on the map alone: in the small CANARY trial, filters did not reduce periprocedural MI.'],
+['c1','Yellow at a planned stent edge','Move the edge to a red segment with plaque burden under 50%. Extend the stent if a few millimetres achieves this.','If you cannot avoid it, inspect that edge closely for dissection after stenting.'],
+['c2','Yellow plaque elsewhere, above 400, not flow-limiting','Confirm plaque burden and lumen area on IVUS. If the stenosis is intermediate, measure FFR or a resting index. Do not stent on colour alone.','Intensify treatment: LDL cholesterol below 1.4 mmol/L and at least 50% lower, adding ezetimibe or a PCSK9 inhibitor if needed. Recheck lipids at 4 to 8 weeks. Control smoking, pressure and diabetes, and record the segment.'],
+['c2','Yellow plus burden over 70% plus lumen 4 mm² or less, FFR negative','This is the PREVENT trial type of plaque (stenosis over 50% with at least two high-risk imaging features). Preventive PCI cut 2-year events by 89% against drugs alone, in one open-label trial with low event rates.','Discuss it as a heart team option, not a routine step. Optimal medical treatment is the default.'],
+['What the ultrasound shows before stenting'],
+[4,'Superficial calcium','Measure arc and length and score it. At 2 or more points, modify first: lithotripsy, rotational or orbital atherectomy, or cutting balloon, by local availability.','Repeat IVUS for calcium fracture and full balloon opening before you implant.'],
+[5,'Calcified nodule','Plan modification and expect eccentric expansion. Size carefully, because oversizing here risks perforation.','Warn the patient and team that repeat revascularisation is more likely.'],
+[6,'Thrombus','Treat as a possible culprit. Follow your ACS antithrombotic protocol and avoid repeated ballooning.','Resize the stent after flow and vessel tone recover.'],
+['What the ultrasound shows after stenting'],
+[10,'Underexpansion','Post-dilate with a non-compliant balloon at high pressure, sized to the reference vessel. If calcium holds it, consider lithotripsy.','Image again. Stop when area exceeds 5.5 mm² and 80% of reference, or when more force is unsafe.'],
+[11,'Malapposition','If the gap is over 0.4 mm for more than 1 mm, post-dilate to the local vessel size.','Check that the wire runs inside the stent before any balloon.'],
+[7,'Edge dissection','If it reaches media, spans over 60° and runs over 3 mm, or if flow is reduced, cover it with another stent.','Leave small, stable ones with normal flow.'],
+[8,'Intramural haematoma','Keep the wire in place. Find the far end on IVUS. If it narrows the lumen or is growing, seal the far end first to avoid pushing it onward.','If flow is normal and it is stable, observation can be reasonable. Avoid forceful contrast injection.'],
+['When the image itself is faulty'],
+[13,'Uneven rotation','Do not measure. Straighten the catheter, loosen the valve and repeat.','If it persists, change the catheter.']];
+$('acts').innerHTML=AC.map((a,i)=>a.length===1?`<h3 style="margin-top:${i?18:0}px">${a[0]}</h3>`:`<div class="ar"><canvas class="${typeof a[0]==='string'?'c':'f'}" data-k="${a[0]}" role="img" aria-label="Simulated picture: ${a[1]}"></canvas><h4>${a[1]}</h4><div><em>Do now</em><p>${a[2]}</p></div><div><em>Then</em><p>${a[3]}</p></div></div>`).join('');
+document.querySelectorAll('#acts canvas').forEach(c=>{const k=c.dataset.k;if(k[0]==='c')drawG(c,mkGrid(ex[+k[1]][1],40));else paint(c,A[+k].f,{N:260})})}
+
+/* ---------- calculators ---------- */
+const val=i=>parseFloat($(i).value);
+function calc(){const m=val('msa'),d=val('dref'),p=val('pref');$('oexp').innerHTML=m>0&&d>0&&p>0?(e=>`<b>${Math.round(e)}%</b>${m>5.5&&e>80?'Meets both targets (outside the left main).':m>5.5?'Area above 5.5 mm², but expansion is at or below 80%.':e>80?'Expansion above 80%, but area is at or below 5.5 mm². This can be all a small vessel allows.':'Misses both targets. Look for calcium or an undersized balloon.'}`)(200*m/(d+p)):'Enter all three areas.';
+const e=val('eem'),l=val('lum');$('opb').innerHTML=e>0&&l>0?l<e?(b=>`<b>${Math.round(b)}%</b>${b<50?'Suitable as a landing zone by plaque burden.':b<70?'Too much plaque to land a stent edge.':'Large plaque burden (70% or more), a high-risk feature in natural-history studies.'}`)(100*(e-l)/e):'Lumen area must be smaller than EEM area.':'Enter both areas.';
+const s=[1,2,3,4].filter(i=>$('c'+i).checked).length;$('oca').innerHTML=`<b>${s} of 4</b>${s>=2?'Calcium modification before stenting is recommended at 2 or more.':'Lower risk of underexpansion. Confirm that the balloon opens fully.'}`}
+$('calc').oninput=calc;$('calc').onsubmit=e=>e.preventDefault();
+
+/* ---------- forest ---------- */
+const X=h=>100*Math.log2(h/.25)/3;
+$('forest').innerHTML=[['ULTIMATE, 2018','1,448 all-comers',.53,.31,.90,1],['RENOVATE-COMPLEX-PCI, 2023','1,639 complex lesions; IVUS or OCT',.64,.45,.89,1],['IVUS-ACS, 2024','3,505 acute coronary syndrome',.55,.41,.74,1],['DKCRUSH VIII, 2026','555 complex bifurcations',.40,.23,.71,1],['IVUS-CHIP, 2026','2,020 complex, high-risk',1.25,.97,1.60,0],['OPTIMAL, 2026','806 unprotected left main',1.11,.87,1.42,0],['Pooled, 16 IVUS trials','15,209 patients, major adverse events',.74,.67,.83,1]].map(r=>`<div class="fr"><div><b>${r[0]}</b><span>${r[1]}</span></div><div class="tk ${r[5]?'good':'flat'}"><i style="left:${cl(X(r[3]),0,100)}%;width:${X(r[4])-cl(X(r[3]),0,100)}%"></i><u style="left:${X(r[2])}%"></u></div><div class="n"><b>${r[2].toFixed(2)}</b>${r[3].toFixed(2)} to ${r[4].toFixed(2)}</div></div>`).join('');
+
+/* ---------- quiz ---------- */
+const Q=[
+[4,'What is in this wall?',['Superficial calcium','Attenuated plaque','Guidewire shadow only','Dissection'],'A bright leading edge followed by complete shadow is calcium.'],
+[2,'The wall goes dark here with no bright edge. Most likely?',['Attenuated plaque','Calcified nodule','Side branch','Malapposition'],'Attenuation without a bright leading edge suggests lipid or necrotic core, and the yellow ring agrees.'],
+[11,'This appearance runs for 3 mm inside a stent. Best next step?',['Post-dilate with a balloon sized to the local vessel','Accept it, because small gaps heal','Add a second stent inside','Measure FFR'],'The gap is well above 0.4 mm and runs over 1 mm, so correct it. First confirm that the wire is not behind struts.'],
+[10,'Every strut touches the wall. What is the problem?',['Underexpansion against calcium','Malapposition','Edge dissection','Nothing, this is optimal'],'Apposition and expansion are separate checks. This stent area is about 4 mm².'],
+[8,'New narrowing just beyond a stent does not respond to nitrate. What does IVUS show?',['Intramural haematoma','Spasm','Thrombus','Fibrous plaque'],'A smooth crescent in the wall is pushing the inner layer inward.'],
+[13,'Can you measure lumen area here?',['No, the frame is distorted by uneven rotation','Yes, trace the bright edge','Yes, but only the EEM','No, because calcium hides the lumen'],'This is NURD. Relieve bends, loosen the valve and repeat the run.'],
+[5,'A mass bulges into the lumen and shadows behind. What is it?',['Calcified nodule','Thrombus','Lipid pool','Stent strut'],'Convex, irregular and shadowing means calcium. Thrombus transmits sound.'],
+[14,'The image is dim with halos at the catheter. What next?',['Remove it from the artery and prime again','Flush firmly with the tip in the coronary','Raise the gain and carry on','Inject contrast through the catheter'],'This is air in the sheath. Prime outside the body with heparinised saline, never with contrast.'],
+[0,'A segment like this has 25% plaque burden. How should you use it?',['As a landing zone and size reference','As a lesion to stent','As proof the patient has no ischaemia','Discard it, because the media is dark'],'Plaque burden below 50% suits a stent edge. The dark media is normal.'],
+[3,'NIRS gives maxLCBI4mm of 520 in this non-obstructive plaque. Best reading?',['Higher risk; intensify prevention, no automatic stent','Stent it now','Ignore it, because the lumen is adequate','It proves the plaque has ruptured'],'Above 400 marks higher risk of future events, but most such plaques stay quiet and stenting on NIRS alone is not standard.']];
+let qi=0,sc0=0,ans=false,ord=[];
+function qs(){ans=false;const q=Q[qi],a=A[q[0]];paint($('qc'),a.f,{nirs:a.nir});$('qt').textContent=q[1];ord=q[2].map((_,i)=>(i+qi*3+1)%4);$('opts').innerHTML=ord.map(i=>`<button type="button" data-i="${i}">${q[2][i]}</button>`).join('');$('why').textContent='';$('qn').disabled=true;$('qn').style.opacity=.45;$('qn').textContent=qi===9?'See result':'Next frame';$('score').textContent=`Frame ${qi+1} of 10, ${sc0} correct`}
+$('opts').onclick=e=>{const b=e.target.closest('button');if(!b||ans)return;ans=true;const ok=b.dataset.i==='0';sc0+=ok;$('opts').querySelectorAll('button').forEach(k=>{if(k.dataset.i==='0')k.className='y'});if(!ok)b.className='x';$('why').textContent=(ok?'Correct. ':'Not quite. ')+Q[qi][3];$('qn').disabled=false;$('qn').style.opacity=1;$('score').textContent=`Frame ${qi+1} of 10, ${sc0} correct`};
+$('qn').onclick=()=>{if(qi===9){$('qt').textContent=`You scored ${sc0} out of 10.`;$('opts').innerHTML='';$('why').textContent=sc0>8?'Strong. Move on to published clinical frames in the sources below.':'Return to the picture atlas with labels off, then try again.';$('qn').textContent='Start again';qi=-1;$('score').textContent='';return}
+if(qi<0)sc0=0;qi++;qs()};
+
+/* ---------- start ---------- */
+setS(0);tdraw();tout();calc();
+const heavy=()=>{show();paint($('tr'),TF);atl(ai);if(qi>=0)paint($('qc'),A[Q[qi][0]].f,{nirs:A[Q[qi][0]].nir})};
+document.querySelectorAll('#thumbs canvas').forEach((c,i)=>paint(c,A[i].f,{N:220,nirs:A[i].nir}));atl(ai);paint($('tr'),TF);qs();
+let lw=innerWidth,rt;addEventListener('resize',()=>{if(innerWidth===lw)return;lw=innerWidth;clearTimeout(rt);rt=setTimeout(heavy,150)});
+document.fonts?.ready.then(()=>atl(ai));
+}
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body></html>
