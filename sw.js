@@ -1,5 +1,5 @@
 // Offline support for the IVUS trainer. Bump the version when you change any file.
-const P = 'makoto-ivus-v', C = P + '3';
+const P = 'makoto-ivus-v', C = P + '4';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'img/calcium.jpg', 'img/chemogram.jpg', 'img/fibrous.jpg', 'img/flap.jpg', 'img/haematoma.jpg', 'img/lipid.jpg', 'img/nirs.jpg', 'img/nodule.jpg', 'img/normal.jpg', 'img/oct-calcium.jpg', 'img/oct-cracks.jpg', 'img/oct-dissection.jpg', 'img/oct-edge.jpg', 'img/oct-erosion.jpg', 'img/oct-fibrous.jpg', 'img/oct-lipid.jpg', 'img/oct-malapposition.jpg', 'img/oct-neo.jpg', 'img/oct-nodule.jpg', 'img/oct-normal.jpg', 'img/oct-rupture.jpg', 'img/rupture-map.jpg', 'img/rupture.jpg', 'img/thrombus-b.jpg', 'img/undersized.jpg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
